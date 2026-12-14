@@ -728,7 +728,7 @@ void Polar::createPolar()
                 if ( wind_dir > 180 )
                     wind_dir = 360 - wind_dir;
 
-                wind_dir = wxRound( ( wind_dir-5 )/5 );
+                wind_dir = ( wind_dir-5 )/5;  // int division; wxRound(int) is ambiguous in wx 3.3
 
                 if ( wind_dir >= 0 )
                 {
