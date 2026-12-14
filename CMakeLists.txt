@@ -55,9 +55,9 @@ set(LONG_DESCRIPTION "Polar Plugin reads VDR data files directly, reads from Ope
 
 set(VERSION_MAJOR "1")
 set(VERSION_MINOR "2")
-set(VERSION_PATCH "38")
+set(VERSION_PATCH "39")
 set(VERSION_TWEAK "0")
-set(VERSION_DATE  "26/01/2025")#DD/MM/YYYY format
+set(VERSION_DATE  "14/12/2026")#DD/MM/YYYY format
 set(OCPN_MIN_VERSION "ov58")
 
 set(OCPN_API_VERSION_MAJOR "1")
