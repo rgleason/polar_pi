@@ -88,6 +88,7 @@ public:
 
       bool GetUseMS(void){ return m_bPolarUseMS; }
       void OnPolarDialogClose();
+      void StorePolarDialogGeometry();
 
 	  Options			*opt;
 
@@ -98,6 +99,10 @@ public:
 private:
       bool LoadConfig(void);
       bool SaveConfig(void);
+      void CreatePolarDialog();
+      void ApplyPolarDialogGeometry();
+
+      bool             m_panelBitmapScaled = false;
 
       wxFileConfig		*m_pconfig;
       wxWindow			*m_parent_window;

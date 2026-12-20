@@ -20,7 +20,9 @@
 #include "nmea0183.h"
 #include "polar_pi.h"
 #include "Polar.h"
+#include "PolarUi.h"
 
+#include <algorithm>
 #include <map>
 
 Polar::Polar( PolarDialog* parent )
@@ -30,26 +32,33 @@ Polar::Polar( PolarDialog* parent )
     dlg = parent;
     opt = dlg->plugin->opt;
 
-    windColor[0] = wxTheColourDatabase->Find( _T( "YELLOW" ) );
-    windColor[1] = wxTheColourDatabase->Find( _T( "CORAL" ) );
-    windColor[2] = wxTheColourDatabase->Find( _T( "CYAN" ) );
-    windColor[3] = wxTheColourDatabase->Find( _T( "LIGHT BLUE" ) );
-    windColor[4] = wxTheColourDatabase->Find( _T( "CORNFLOWER BLUE" ) );
-    windColor[5] = wxTheColourDatabase->Find( _T( "GREEN" ) );
-    windColor[6] = wxTheColourDatabase->Find( _T( "BROWN" ) );
-    windColor[7] = wxTheColourDatabase->Find( _T( "RED" ) );
-    windColor[8] = wxTheColourDatabase->Find( _T( "VIOLET RED" ) );
-    windColor[9] = wxTheColourDatabase->Find( _T( "VIOLET" ) );
-    windColor[10] = wxTheColourDatabase->Find( _T( "STEEL BLUE" ) );
-    windColor[11] = wxTheColourDatabase->Find( _T( "DARK GREEN" ) );
-    windColor[12] = wxTheColourDatabase->Find( _T( "MAGENTA" ) );
-    windColor[13] = wxTheColourDatabase->Find( _T( "AQUAMARINE" ) );
-    windColor[14] = wxTheColourDatabase->Find( _T( "GREEN YELLOW" ) );
-    windColor[15] = wxTheColourDatabase->Find( _T( "SKY BLUE" ) );
-    windColor[16] = wxTheColourDatabase->Find( _T( "ORANGE" ) );
-    windColor[17] = wxTheColourDatabase->Find( _T( "PURPLE" ) );
-    windColor[18] = wxTheColourDatabase->Find( _T( "GREY" ) );
-    windColor[19] = wxTheColourDatabase->Find( _T( "FIREBRICK" ) );
+    // Explicit RGB values (the same ones wxColourDatabase gives these
+    // names). Android plugins carry a private wxWidgets whose colour
+    // database is never initialised, so name lookups there return no colour.
+    static const unsigned char rgb[20][3] = {
+        { 255, 255,   0 },   // YELLOW
+        { 255, 127,   0 },   // CORAL
+        {   0, 255, 255 },   // CYAN
+        { 191, 216, 216 },   // LIGHT BLUE
+        {  66,  66, 111 },   // CORNFLOWER BLUE
+        {   0, 255,   0 },   // GREEN
+        { 165,  42,  42 },   // BROWN
+        { 255,   0,   0 },   // RED
+        { 204,  50, 153 },   // VIOLET RED
+        {  79,  47,  79 },   // VIOLET
+        {  35, 107, 142 },   // STEEL BLUE
+        {  47,  79,  47 },   // DARK GREEN
+        { 255,   0, 255 },   // MAGENTA
+        { 112, 219, 147 },   // AQUAMARINE
+        { 147, 219, 112 },   // GREEN YELLOW
+        {  50, 153, 204 },   // SKY BLUE
+        { 204,  50,  50 },   // ORANGE
+        { 176,   0, 255 },   // PURPLE
+        { 128, 128, 128 },   // GREY
+        { 142,  35,  35 }    // FIREBRICK
+    };
+    for ( int i = 0; i < 20; i++ )
+        windColor[i] = wxColour( rgb[i][0], rgb[i][1], rgb[i][2] );
 
     nmea = false;
     engineRunning = false;
@@ -154,7 +163,7 @@ void Polar::setMode( int sel )
         if ( !dlg->m_splitter1->IsSplit() )
         {
             dlg->m_splitter1->SplitVertically( dlg->m_panelPolar,dlg->m_panel6,sash );
-            dlg->m_splitter1->SetSashPosition( 400 );
+            dlg->m_splitter1->SetSashPosition( dlg->DefaultSashPosition() );
         }
         dlg->m_buttonSavePolar->Enable();
         dlg->m_button61->Disable();
@@ -176,7 +185,7 @@ void Polar::setMode( int sel )
         if ( !dlg->m_splitter1->IsSplit() )
         {
             dlg->m_splitter1->SplitVertically( dlg->m_panelPolar,dlg->m_panel6,sash );
-            dlg->m_splitter1->SetSashPosition( 400 );
+            dlg->m_splitter1->SetSashPosition( dlg->DefaultSashPosition() );
         }
         if ( dlg->timer->IsRunning() )
             dlg->timer->Stop();
@@ -371,10 +380,26 @@ void Polar::CheckInsertSpeed( int row, int col, double speed )
 
 void Polar::createDiagram( wxDC& dc )
 {
-    center = dlg->m_panelPolar->GetSize();
-    center.x = center.x / 2 - 125;
-    center.y = ( center.y / 2 ) + ( dlg->bSizerPolar->GetSize().GetHeight() / 2 );
-    rSpeed[0] = center.y - dlg->bSizerPolar->GetSize().GetHeight()-40;
+    wxWindow* win = dlg->m_panelPolar;
+    dc.SetFont( win->GetFont() );
+    const int ch = dc.GetCharHeight();
+    const wxSize size = win->GetSize();
+    const int bar = dlg->bSizerPolar->GetSize().GetHeight();
+
+    // Leave room on the left for the legend and on the right for the
+    // angle labels; every gap follows the display DPI and the font.
+    int legend = 0, th = 0;
+    dc.GetTextExtent( mode == 0 ? _( "more than 10 entries found" ) : _( "40kts" ), &legend, &th );
+    legend += polar_ui::DIP( win, 40 ) + ch;
+    int label = 0;
+    dc.GetTextExtent( wxString::FromUTF8( "180\xC2\xB0" ), &label, &th );
+
+    center.x = std::max( size.x / 2 - polar_ui::DIP( win, 125 ), legend );
+    center.y = ( size.y / 2 ) + ( bar / 2 );
+    rSpeed[0] = center.y - bar - std::max( polar_ui::DIP( win, 40 ), 2 * ch );
+    rSpeed[0] = std::min( rSpeed[0], size.x - center.x - label - polar_ui::DIP( win, 30 ) );
+    if ( rSpeed[0] < 1 )
+        rSpeed[0] = 1;
     dist = rSpeed[0] / knots;
     for ( int i = 0; i < knots; i++ )
         rSpeed[i] = wxRound( dist*( i+1 ) );
@@ -382,92 +407,51 @@ void Polar::createDiagram( wxDC& dc )
 
 void Polar::Render()
 {
-    wxColor bgd = wxSystemSettings::GetColour(wxSystemColour::wxSYS_COLOUR_WINDOW);
-    wxColor fgd = wxSystemSettings::GetColour(wxSystemColour::wxSYS_COLOUR_WINDOWTEXT);
+    wxWindow* win = dlg->m_panelPolar;
+    const wxColour bgd = polar_ui::CanvasBackground();
+    const wxColour fgd = polar_ui::CanvasInk();
+    const int ch = dc->GetCharHeight();
+    const int step = std::max( polar_ui::DIP( win, 20 ), ch + polar_ui::DIP( win, 4 ) );
+    const int bullet = std::max( polar_ui::DIP( win, 5 ), ch / 3 );
+    const int gap = polar_ui::DIP( win, 8 );
+    const int line = polar_ui::DIP( win, 1 );
+
+    dc->SetBackground( wxBrush( bgd ) );
+    dc->Clear();
+    dc->SetTextForeground( fgd );
+    dc->SetPen( wxPen( fgd, line ) );
+
+    int y = polar_ui::DIP( win, 90 );
     if ( mode == 0 )
     {
-//		dc->DrawText(_("Testing, work in progress..."), 40, 60);
-
-        dc->SetPen( wxPen( fgd, 1 ) );
-        dc->SetBrush( wxBrush( wxColour( 255,0,0 ) ) );
-        dc->DrawCircle( wxPoint( 40,90 ), 5 );
-        dc->DrawText( _( "less than 3 entries found" ), 60, 80 );
-        dc->SetBrush( wxBrush( wxColour( 255,255,0 ) ) );
-        dc->DrawCircle( wxPoint( 40,110 ), 5 );
-        dc->DrawText( _( "less than 5 entries found" ), 60, 100 );
-        dc->SetBrush( wxBrush( wxColour( 0,255,0 ) ) );
-        dc->DrawCircle( wxPoint( 40,130 ), 5 );
-        dc->DrawText( _( "more than 10 entries found" ), 60, 120 );
-        dc->SetBrush( wxBrush( wxColour( 255,255,255 ) ) );
+        const wxColour colours[3] = { wxColour( 255,0,0 ), wxColour( 255,255,0 ), wxColour( 0,255,0 ) };
+        const wxString text[3] = { _( "less than 3 entries found" ), _( "less than 5 entries found" ),
+                                   _( "more than 10 entries found" ) };
+        const int x = polar_ui::DIP( win, 40 );
+        for ( int i = 0; i < 3; i++, y += step )
+        {
+            dc->SetBrush( wxBrush( colours[i] ) );
+            dc->DrawCircle( wxPoint( x, y ), bullet );
+            dc->DrawText( text[i], x + bullet + gap, y - ch / 2 );
+        }
     }
     else
     {
-//		dc->DrawText(_("Testing, work in progress..."), 40, 60);
-        dc->SetBackground( bgd );
-        dc->Clear();
-        dc->SetPen( wxPen( fgd, 1 ) );
-        dc->SetBrush( wxBrush( windColor[0] ) );
-        dc->DrawCircle( wxPoint( 10,90 ), 5 );
-        dc->DrawText( _( "2kts" ), 20, 83 );
-        dc->SetBrush( wxBrush( windColor[1] ) );
-        dc->DrawCircle( wxPoint( 10,110 ), 5 );
-        dc->DrawText( _( "4kts" ), 20, 103 );
-        dc->SetBrush( wxBrush( windColor[2] ) );
-        dc->DrawCircle( wxPoint( 10,130 ), 5 );
-        dc->DrawText( _( "6kts" ), 20, 123 );
-        dc->SetBrush( wxBrush( windColor[3] ) );
-        dc->DrawCircle( wxPoint( 10,150 ), 5 );
-        dc->DrawText( _( "8kts" ), 20, 143 );
-        dc->SetBrush( wxBrush( windColor[4] ) );
-        dc->DrawCircle( wxPoint( 10,170 ), 5 );
-        dc->DrawText( _( "10kts" ), 20, 163 );
-        dc->SetBrush( wxBrush( windColor[5] ) );
-        dc->DrawCircle( wxPoint( 10,190 ), 5 );
-        dc->DrawText( _( "12kts" ), 20, 183 );
-        dc->SetBrush( wxBrush( windColor[6] ) );
-        dc->DrawCircle( wxPoint( 10,210 ), 5 );
-        dc->DrawText( _( "14kts" ), 20, 203 );
-        dc->SetBrush( wxBrush( windColor[7] ) );
-        dc->DrawCircle( wxPoint( 10,230 ), 5 );
-        dc->DrawText( _( "16kts" ), 20, 223 );
-        dc->SetBrush( wxBrush( windColor[8] ) );
-        dc->DrawCircle( wxPoint( 10,250 ), 5 );
-        dc->DrawText( _( "18kts" ), 20, 243 );
-        dc->SetBrush( wxBrush( windColor[9] ) );
-        dc->DrawCircle( wxPoint( 10,270 ), 5 );
-        dc->DrawText( _( "20kts" ), 20, 263 );
-        dc->SetBrush( wxBrush( windColor[10] ) );
-        dc->DrawCircle( wxPoint( 10,290 ), 5 );
-        dc->DrawText( _( "22kts" ), 20, 283 );
-        dc->SetBrush( wxBrush( windColor[11] ) );
-        dc->DrawCircle( wxPoint( 10,310 ), 5 );
-        dc->DrawText( _( "24kts" ), 20, 303 );
-        dc->SetBrush( wxBrush( windColor[12] ) );
-        dc->DrawCircle( wxPoint( 10,330 ), 5 );
-        dc->DrawText( _( "26kts" ), 20, 323 );
-        dc->SetBrush( wxBrush( windColor[13] ) );
-        dc->DrawCircle( wxPoint( 10,350 ), 5 );
-        dc->DrawText( _( "28kts" ), 20, 343 );
-        dc->SetBrush( wxBrush( windColor[14] ) );
-        dc->DrawCircle( wxPoint( 10,370 ), 5 );
-        dc->DrawText( _( "30kts" ), 20, 363 );
-        dc->SetBrush( wxBrush( windColor[15] ) );
-        dc->DrawCircle( wxPoint( 10,390 ), 5 );
-        dc->DrawText( _( "32kts" ), 20, 383 );
-        dc->SetBrush( wxBrush( windColor[16] ) );
-        dc->DrawCircle( wxPoint( 10,410 ), 5 );
-        dc->DrawText( _( "34kts" ), 20, 403 );
-        dc->SetBrush( wxBrush( windColor[17] ) );
-        dc->DrawCircle( wxPoint( 10,430 ), 5 );
-        dc->DrawText( _( "36kts" ), 20, 423 );
-        dc->SetBrush( wxBrush( windColor[18] ) );
-        dc->DrawCircle( wxPoint( 10,450 ), 5 );
-        dc->DrawText( _( "38kts" ), 20, 443 );
-        dc->SetBrush( wxBrush( windColor[19] ) );
-        dc->DrawCircle( wxPoint( 10,470 ), 5 );
-        dc->DrawText( _( "40kts" ), 20, 463 );
-        dc->SetBrush( wxBrush( bgd ) );
+        const wxString text[20] = {
+            _( "2kts" ),  _( "4kts" ),  _( "6kts" ),  _( "8kts" ),  _( "10kts" ),
+            _( "12kts" ), _( "14kts" ), _( "16kts" ), _( "18kts" ), _( "20kts" ),
+            _( "22kts" ), _( "24kts" ), _( "26kts" ), _( "28kts" ), _( "30kts" ),
+            _( "32kts" ), _( "34kts" ), _( "36kts" ), _( "38kts" ), _( "40kts" ) };
+        const int x = polar_ui::DIP( win, 5 ) + bullet;
+        for ( int i = 0; i < 20; i++, y += step )
+        {
+            dc->SetBrush( wxBrush( windColor[i] ) );
+            dc->DrawCircle( wxPoint( x, y ), bullet );
+            dc->DrawText( text[i], x + bullet + gap, y - ch / 2 );
+        }
     }
+    dc->SetBrush( wxBrush( bgd ) );
+
     int xknt, yknt;
     for ( int i = knots-1; i >= 0; i-- )
     {
@@ -478,16 +462,14 @@ void Polar::Render()
         {
             if ( ( knots == 18 && ( ( i+1 ) % 2 ) == 0 ) || ( knots == 24 && ( ( i+1 ) % 3 ) == 0 ) )
             {
-                //dc->DrawCircle( wxPoint(center.x,center.y), rSpeed[i]);
                 dc->DrawArc( center.x,center.y+rSpeed[i],center.x,center.y-rSpeed[i],center.x,center.y );
-                dc->DrawText( wxString::Format( _T( "%i" ),i+1 ),wxPoint( xknt,yknt-10 ) );
+                dc->DrawText( wxString::Format( _T( "%i" ),i+1 ),wxPoint( xknt,yknt-ch*2/3 ) );
             }
         }
         else
         {
             dc->DrawArc( center.x,center.y+rSpeed[i],center.x,center.y-rSpeed[i],center.x,center.y );
-            ///dc->DrawCircle( wxPoint(center.x,center.y), rSpeed[i]);
-            dc->DrawText( wxString::Format( _T( "%i" ),i+1 ),wxPoint( xknt,yknt-10 ) );
+            dc->DrawText( wxString::Format( _T( "%i" ),i+1 ),wxPoint( xknt,yknt-ch*2/3 ) );
         }
     }
 
@@ -504,32 +486,29 @@ void Polar::Render()
     {
         angle = 15;
     }
+    const int labelOffset = polar_ui::DIP( win, 20 );
     for ( ; angle <= 180; angle += degrees )
     {
-        int xt = wxRound( cos( ( PI/180.0 )*( angle-90 ) )*( rSpeed[( int )knots-1]+20 )+center.x );
-        int yt = wxRound( sin( ( PI/180.0 )*( angle-90 ) )*( rSpeed[( int )knots-1]+20 )+center.y );
+        int xt = wxRound( cos( ( PI/180.0 )*( angle-90 ) )*( rSpeed[( int )knots-1]+labelOffset )+center.x );
+        int yt = wxRound( sin( ( PI/180.0 )*( angle-90 ) )*( rSpeed[( int )knots-1]+labelOffset )+center.y );
 
         dc->DrawLine( wxPoint( center.x,center.y ),wxPoint( xt,yt ) );
-        //	if(angle <= 180)
-        dc->DrawText( wxString::Format( _T( "%i\xB0" ),angle ), wxPoint( xt,yt ) );
-        //	else
-        //	dc->DrawText(wxString::Format(_T("%i�"),angle), wxPoint(xt-25,yt));
-
+        dc->DrawText( wxString::Format( _T( "%i" ),angle ) + wxString::FromUTF8( "\xC2\xB0" ), wxPoint( xt,yt ) );
     }
 
     if ( mode == 0 && opt->sailsName.Count() != 0 )
     {
-        dc->DrawText( _( "Filtered by:" ), center.x+rSpeed[( int )knots-1]+100, 60 );
-
-        wxString sail = wxEmptyString;
-        unsigned int y = 80;
+        const int x = center.x+rSpeed[( int )knots-1]+polar_ui::DIP( win, 100 );
+        int ys = polar_ui::DIP( win, 60 );
+        dc->DrawText( _( "Filtered by:" ), x, ys );
+        ys += step;
 
         for ( unsigned i = 0; i < 14; i++ )
         {
             if ( filterDlg->checkboxSails[i]->IsChecked() )
             {
-                dc->DrawText( opt->sailsName.Item( i ), center.x+rSpeed[( int )knots-1]+100, y );
-                y += 20;
+                dc->DrawText( opt->sailsName.Item( i ), x, ys );
+                ys += step;
             }
         }
     }
@@ -751,9 +730,10 @@ void Polar::createSpeedBullets()
         return;
     }
 
-    int radius = 3;
+    const int radius = polar_ui::DIP( dlg->m_panelPolar, 3 );
+    const int width = polar_ui::DIP( dlg->m_panelPolar, 2 );
     double length = dist;
-    dc->SetPen( wxPen( wxColor( 0,0,0 ), 2 ) );
+    dc->SetPen( wxPen( wxColor( 0,0,0 ), width ) );
     int end;;
     int xt, yt, pc;
     wxPoint ptArr[360];
@@ -814,7 +794,7 @@ void Polar::createSpeedBullets()
 
         if ( pc > 2 )								//Draw splines, needs min. 3 points
         {
-            dc->SetPen( wxPen( colour,2 ) );
+            dc->SetPen( wxPen( colour,width ) );
             dc->DrawSpline( pc,ptArr );
         }
 
@@ -823,7 +803,7 @@ void Polar::createSpeedBullets()
         {
             if ( ptArr[i].x != 0 && ptArr[i].y != 0 )
             {
-                dc->SetPen( wxPen( wxColour( 0,0,0 ),2 ) );
+                dc->SetPen( wxPen( wxColour( 0,0,0 ),width ) );
                 dc->DrawCircle( ptArr[i],radius );				// draw the bullet
                 ptArr[i].x = ptArr[i].y = 0;
             }
@@ -837,9 +817,10 @@ void Polar::createSpeedBullets()
 
 void Polar::createSpeedBulletsMax()
 {
-    int radius = 3;
+    const int radius = polar_ui::DIP( dlg->m_panelPolar, 3 );
+    const int width = polar_ui::DIP( dlg->m_panelPolar, 2 );
     double length = dist;
-    dc->SetPen( wxPen( wxColor( 0,0,0 ), 2 ) );
+    dc->SetPen( wxPen( wxColor( 0,0,0 ), width ) );
     int end = 20;
     int xt, yt, pc;
     wxPoint ptArr[360];
@@ -910,7 +891,7 @@ void Polar::createSpeedBulletsMax()
     brush = windColor[GREEN];
     if ( pc > 2 )								//Draw splines, needs min. 3 points
     {
-        dc->SetPen( wxPen( colour,2 ) );
+        dc->SetPen( wxPen( colour,width ) );
         dc->DrawSpline( pc,ptArr );
     }
 
@@ -920,7 +901,7 @@ void Polar::createSpeedBulletsMax()
     {
         if ( ptArr[i].x != 0 && ptArr[i].y != 0 )
         {
-            dc->SetPen( wxPen( wxColour( 0,0,0 ),2 ) );
+            dc->SetPen( wxPen( wxColour( 0,0,0 ),width ) );
             dc->DrawCircle( ptArr[i],radius );				// draw the bullet
             ptArr[i].x = ptArr[i].y = 0;
         }
@@ -1188,6 +1169,14 @@ void Polar::save()
 
 void Polar::showDlg()
 {
+    polar_ui::ApplyFont( filterDlg, polar_ui::DialogFont( filterDlg ) );
+    filterDlg->Layout();
+    wxSize size = filterDlg->GetBestSize();
+    size.IncTo( polar_ui::DIP( filterDlg, wxSize( 451, 300 ) ) );
+    const wxRect area = wxGetClientDisplayRect();
+    size.DecTo( wxSize( area.width * 9 / 10, area.height * 9 / 10 ) );
+    filterDlg->SetSize( size );
+    filterDlg->CentreOnParent();
     filterDlg->ShowModal();
 }
 

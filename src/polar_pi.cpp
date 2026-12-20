@@ -39,6 +39,10 @@
 #include "PolarDialog.h"
 #include "Polar.h"
 #include "Options.h"
+#include "PolarUi.h"
+
+#include <wx/display.h>
+#include <algorithm>
 
 #include "wx/jsonreader.h"
 #include "wx/jsonwriter.h"
@@ -48,6 +52,11 @@
 
 extern "C" DECL_EXP opencpn_plugin* create_pi(void *ppimgr)
 {
+#ifdef __OCPN__ANDROID__
+    // Android plugins link a private copy of wxWidgets whose stock lists
+    // (colour database, pens, brushes) the host's wxApp never initialises.
+    if (!wxTheColourDatabase) wxInitializeStockLists();
+#endif
     return new polar_pi(ppimgr);
 }
 
@@ -247,7 +256,29 @@ wxString polar_pi::GetLongDescription()
 
 // Shipdriver uses the polar_panel.png file to make the bitmap.
 
-wxBitmap* polar_pi::GetPlugInBitmap() { return &m_panelBitmap; }
+wxBitmap* polar_pi::GetPlugInBitmap()
+{
+    // Render the panel icon for the display's DPI, from the SVG when possible.
+    if (!m_panelBitmapScaled) {
+        m_panelBitmapScaled = true;
+        const int px = polar_ui::DIP(GetOCPNCanvasWindow(), 32);
+        wxFileName fn;
+        fn.SetPath(GetPluginDataDir("polar_pi"));
+        fn.AppendDir("data");
+        fn.SetFullName("polar_panel.svg");
+        wxBitmap svg;
+        if (fn.FileExists())
+            svg = GetBitmapFromSVGFile(fn.GetFullPath(), px, px);
+        if (svg.IsOk())
+            m_panelBitmap = svg;
+        else if (m_panelBitmap.IsOk() && m_panelBitmap.GetWidth() != px) {
+            wxImage img = m_panelBitmap.ConvertToImage();
+            img.Rescale(px, px * img.GetHeight() / img.GetWidth(), wxIMAGE_QUALITY_HIGH);
+            m_panelBitmap = wxBitmap(img);
+        }
+    }
+    return &m_panelBitmap;
+}
 
 // End of shipdriver process
 
@@ -283,6 +314,7 @@ void polar_pi::ShowPreferencesDialog( wxWindow* parent )
       wxStdDialogButtonSizer* DialogButtonSizer = dialog->CreateStdDialogButtonSizer(wxOK|wxCANCEL);
       itemBoxSizerPolarPanel->Add(DialogButtonSizer, 0, wxALIGN_RIGHT|wxALL, 5);
 
+      polar_ui::ApplyFont(dialog, polar_ui::DialogFont(dialog));
       dialog->Fit();
 
       if(dialog->ShowModal() == wxID_OK)
@@ -293,16 +325,14 @@ void polar_pi::ShowPreferencesDialog( wxWindow* parent )
 
                   if(m_pPolarDialog)
                   {
-//                   m_pPolarDialog->Destroy();
-                      delete m_pPolarDialog;
+                    StorePolarDialogGeometry();
+                    delete m_pPolarDialog;
+                    m_pPolarDialog = NULL;
 
-                    m_pPolarDialog = new PolarDialog( m_parent_window, this);
-                /*    m_pPolarDialog->Create ( m_parent_window, this, -1, _("Polar Display Control"), m_Polar_dir,
-                               wxPoint( m_Polar_dialog_x, m_Polar_dialog_y), wxSize( m_Polar_dialog_sx,
-                               m_Polar_dialog_sy));
-							   */
-                    m_pPolarDialog->Show();   // Show modeless, so it stays on the screen
-                    SetToolbarItemState( m_leftclick_tool_id, true );
+                    CreatePolarDialog();
+                    if(m_bShowPolar)
+                        m_pPolarDialog->Show();   // Show modeless, so it stays on the screen
+                    SetToolbarItemState( m_leftclick_tool_id, m_bShowPolar );
                   }
                   else
                     SetToolbarItemState( m_leftclick_tool_id, false );
@@ -319,72 +349,22 @@ void polar_pi::OnToolbarToolCallback(int id)
 //      printf("polar_pi ToolCallBack()\n");
 //     ::wxBell();
 
-      // Qualify the Polar dialog position
-            bool b_reset_pos = false;
-
-#ifdef __WXMSW__
-        //  Support MultiMonitor setups which an allow negative window positions.
-        //  If the requested window does not intersect any installed monitor,
-        //  then default to simple primary monitor positioning.
-            RECT frame_title_rect;
-            frame_title_rect.left =   m_Polar_dialog_x;
-            frame_title_rect.top =    m_Polar_dialog_y;
-            frame_title_rect.right =  m_Polar_dialog_x + m_Polar_dialog_sx;
-            frame_title_rect.bottom = m_Polar_dialog_y + 30;
-
-
-            if(NULL == MonitorFromRect(&frame_title_rect, MONITOR_DEFAULTTONULL))
-                  b_reset_pos = true;
-#else
-       //    Make sure drag bar (title bar) of window on Client Area of screen, with a little slop...
-            wxRect window_title_rect;                    // conservative estimate
-            window_title_rect.x = m_Polar_dialog_x;
-            window_title_rect.y = m_Polar_dialog_y;
-            window_title_rect.width = m_Polar_dialog_sx;
-            window_title_rect.height = 30;
-
-            wxRect ClientRect = wxGetClientDisplayRect();
-            ClientRect.Deflate(60, 60);      // Prevent the new window from being too close to the edge
-            if(!ClientRect.Intersects(window_title_rect))
-                  b_reset_pos = true;
-
-#endif
-
-            if(b_reset_pos)
-            {
-                  m_Polar_dialog_x = 20;
-                  m_Polar_dialog_y = 170;
-                  m_Polar_dialog_sx = 300;
-                  m_Polar_dialog_sy = 540;
-            }
-
       //Toggle Polar display
       m_bShowPolar = !m_bShowPolar;
 
       // show the Polar dialog
-	  if(NULL == m_pPolarDialog)
-	  {
-		  m_pPolarDialog = new PolarDialog(m_parent_window, this);
-		  if(opt->sailsName.Count() == 0)
-		  {
-			  m_pPolarDialog->m_buttonFilterPolar->Hide();
-			  m_pPolarDialog->m_button61->Hide();
-			  m_pPolarDialog->m_staticline421->Hide();
-			  m_pPolarDialog->m_choiceMode->SetSelection(1); // to NMEA
-			  m_pPolarDialog->polar->setMode(1); // to NMEA
-
-		  }
-		  else
-			  m_pPolarDialog->m_splitter1->Unsplit();
-
-            m_pPolarDialog->Hide();
-      }
+      if(NULL == m_pPolarDialog)
+            CreatePolarDialog();
 
       //    Toggle dialog?
       if(m_bShowPolar)
             m_pPolarDialog->Show();
       else
+      {
+            StorePolarDialogGeometry();
             m_pPolarDialog->Hide();
+            SaveConfig();
+      }
 
 
       // Toggle is handled by the toolbar but we must keep plugin manager b_toggle updated
@@ -394,10 +374,78 @@ void polar_pi::OnToolbarToolCallback(int id)
 
 }
 
+void polar_pi::CreatePolarDialog()
+{
+      m_pPolarDialog = new PolarDialog(m_parent_window, this);
+      if(opt->sailsName.Count() == 0)
+      {
+            m_pPolarDialog->m_buttonFilterPolar->Hide();
+            m_pPolarDialog->m_button61->Hide();
+            m_pPolarDialog->m_staticline421->Hide();
+            m_pPolarDialog->m_choiceMode->SetSelection(1); // to NMEA
+            m_pPolarDialog->polar->setMode(1); // to NMEA
+      }
+      else
+            m_pPolarDialog->m_splitter1->Unsplit();
+
+      ApplyPolarDialogGeometry();
+      m_pPolarDialog->Hide();
+}
+
+// Put the dialog back where the user left it, if that place is still on a
+// display; otherwise use the DPI-scaled default size, centred on OpenCPN.
+void polar_pi::ApplyPolarDialogGeometry()
+{
+      if(!m_pPolarDialog)
+            return;
+
+      if(m_Polar_dialog_sx > 0 && m_Polar_dialog_sy > 0)
+      {
+            wxSize size(m_Polar_dialog_sx, m_Polar_dialog_sy);
+            size.IncTo(m_pPolarDialog->GetMinSize());
+            // The title bar must be on screen so the window can be moved.
+            wxPoint title(m_Polar_dialog_x + std::min(size.x / 2, polar_ui::DIP(m_pPolarDialog, 100)),
+                          m_Polar_dialog_y + polar_ui::DIP(m_pPolarDialog, 10));
+            wxRect area;
+            bool visible;
+#ifdef __OCPN__ANDROID__
+            area = wxGetClientDisplayRect();
+            visible = area.Contains(title);
+#else
+            int d = wxDisplay::GetFromPoint(title);
+            visible = d != wxNOT_FOUND;
+            if(visible)
+                  area = wxDisplay(d).GetClientArea();
+#endif
+            if(visible)
+            {
+                  size.DecTo(area.GetSize());
+                  m_pPolarDialog->SetSize(m_Polar_dialog_x, m_Polar_dialog_y, size.x, size.y);
+                  return;
+            }
+      }
+
+      m_pPolarDialog->SetSize(m_pPolarDialog->DefaultSize());
+      m_pPolarDialog->CentreOnParent();
+}
+
+void polar_pi::StorePolarDialogGeometry()
+{
+      if(!m_pPolarDialog || !m_pPolarDialog->IsShown() || m_pPolarDialog->IsIconized()
+         || m_pPolarDialog->IsMaximized())
+            return;
+      wxRect r = m_pPolarDialog->GetRect();
+      m_Polar_dialog_x = r.x;
+      m_Polar_dialog_y = r.y;
+      m_Polar_dialog_sx = r.width;
+      m_Polar_dialog_sy = r.height;
+}
+
 void polar_pi::OnPolarDialogClose()
 {
       SetToolbarItemState( m_leftclick_tool_id, false );
 
+      StorePolarDialogGeometry();
       if(m_pPolarDialog)
             m_pPolarDialog->Hide();
 
@@ -429,10 +477,11 @@ bool polar_pi::LoadConfig(void)
             pConf->Read ( _T( "PolarUseMS" ),     &m_bPolarUseMS, 0 );
 
 
-            m_Polar_dialog_sx = pConf->Read ( _T ( "PolarDialogSizeX" ), 300L );
-            m_Polar_dialog_sy = pConf->Read ( _T ( "PolarDialogSizeY" ), 540L );
-            m_Polar_dialog_x =  pConf->Read ( _T ( "PolarDialogPosX" ), 20L );
-            m_Polar_dialog_y =  pConf->Read ( _T ( "PolarDialogPosY" ), 170L );
+            // Saved by 1.2.40 and later; -1 means "use the DPI-scaled default".
+            m_Polar_dialog_sx = pConf->Read ( _T ( "DialogSizeX" ), -1L );
+            m_Polar_dialog_sy = pConf->Read ( _T ( "DialogSizeY" ), -1L );
+            m_Polar_dialog_x =  pConf->Read ( _T ( "DialogPosX" ), -1L );
+            m_Polar_dialog_y =  pConf->Read ( _T ( "DialogPosY" ), -1L );
 
 //            if((m_Polar_dialog_x < 0) || (m_Polar_dialog_x > m_display_width))
 //                  m_Polar_dialog_x = 5;
@@ -473,13 +522,13 @@ bool polar_pi::SaveConfig(void)
 
       if(pConf)
       {
-            pConf->SetPath ( _T ( "/Plugins/Polar" ) );
+            pConf->SetPath ( _T ( "/PlugIns/Polar" ) );
             pConf->Write ( _T ( "PolarUseMS" ),    m_bPolarUseMS );
 
-            pConf->Write ( _T ( "PolarDialogSizeX" ),  m_Polar_dialog_sx );
-            pConf->Write ( _T ( "PolarDialogSizeY" ),  m_Polar_dialog_sy );
-            pConf->Write ( _T ( "PolarDialogPosX" ),   m_Polar_dialog_x );
-            pConf->Write ( _T ( "PolarDialogPosY" ),   m_Polar_dialog_y );
+            pConf->Write ( _T ( "DialogSizeX" ),  m_Polar_dialog_sx );
+            pConf->Write ( _T ( "DialogSizeY" ),  m_Polar_dialog_sy );
+            pConf->Write ( _T ( "DialogPosX" ),   m_Polar_dialog_x );
+            pConf->Write ( _T ( "DialogPosY" ),   m_Polar_dialog_y );
 
            // pConf->SetPath ( _T ( "/Directories" ) );
             pConf->Write ( _T ( "PolarDirectory" ), m_Polar_dir );
@@ -492,7 +541,8 @@ bool polar_pi::SaveConfig(void)
 
 void polar_pi::SetColorScheme(PI_ColorScheme cs)
 {
-
+      if(!m_pPolarDialog)
+            return;
       DimeWindow(m_pPolarDialog);
-
+      m_pPolarDialog->SetColorScheme();   // redraw the diagram in the new palette
 }

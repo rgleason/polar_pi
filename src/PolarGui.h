@@ -84,6 +84,7 @@ class PolarDlg : public wxFrame
 		virtual void OnGridCellChange( wxGridEvent& event ) { event.Skip(); }
 		virtual void OnButtonClickClearData( wxCommandEvent& event ) { event.Skip(); }
 		virtual void OnToggleButtonRecord( wxCommandEvent& event ) { event.Skip(); }
+		virtual int DefaultSashPosition() { return 400; }
 		
 	
 	public:
@@ -97,12 +98,12 @@ class PolarDlg : public wxFrame
 		wxGrid* m_gridEdit;
 		wxStaticText* m_staticTextEngine;
 		
-		PolarDlg( wxWindow* parent, wxWindowID id = wxID_ANY, const wxString& title = _("Polar Diagram"), const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxSize( 1024,602 ), long style = wxDEFAULT_DIALOG_STYLE|wxMAXIMIZE_BOX|wxMINIMIZE_BOX|wxRESIZE_BORDER );
+		PolarDlg( wxWindow* parent, wxWindowID id = wxID_ANY, const wxString& title = _("Polar Diagram"), const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxSize( 1024,602 ), long style = wxDEFAULT_DIALOG_STYLE|wxMAXIMIZE_BOX|wxMINIMIZE_BOX|wxRESIZE_BORDER|wxCLOSE_BOX );
 		~PolarDlg();
 		
 		void m_splitter1OnIdle( wxIdleEvent& )
 		{
-			m_splitter1->SetSashPosition( 400 );
+			m_splitter1->SetSashPosition( DefaultSashPosition() );
 			m_splitter1->Disconnect( wxEVT_IDLE, wxIdleEventHandler( PolarDlg::m_splitter1OnIdle ), NULL, this );
 		}
 	

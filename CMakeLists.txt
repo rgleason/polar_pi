@@ -164,6 +164,7 @@ SET(SRCS
             src/PolarGui.cpp
             src/PolarDialog.h
             src/PolarDialog.cpp	
+            src/PolarUi.h
             src/Options.h			
             src/Polar.h
             src/Polar.cpp
@@ -175,6 +176,7 @@ SET(HDRS
             src/polar_pi.h
             src/PolarGui.h
             src/PolarDialog.h
+            src/PolarUi.h
             src/Options.h			
             src/Polar.h
             src/icons.h 

@@ -38,6 +38,7 @@ class PolarDialog : public PolarDlg
 		void OnToggleButtonRecord( wxCommandEvent& event );
 		void OnButtonClickClearData( wxCommandEvent& event );
 		void OnSizePolarDlg( wxSizeEvent& event );
+		void OnClose( wxCloseEvent& event );
 
 		polar_pi*	plugin;
 		Polar*		polar;
@@ -51,10 +52,32 @@ class PolarDialog : public PolarDlg
 		~PolarDialog();
 
 		void setToggleButtonRecord(bool status);
+		void ApplyScaling();
+		wxSize DefaultSize();
+		int DefaultSashPosition();
+		void SetColorScheme();
 	//// end generated class members
 
 	private:
-	
+#ifdef __OCPN__ANDROID__
+		// Android has no window manager decorations: supply a title bar
+		// with a close button that also drags the window, and a resize grip.
+		void BuildAndroidChrome();
+		void StyleAndroidChrome();
+		void OnHeaderMouse( wxMouseEvent& event );
+		void OnGripMouse( wxMouseEvent& event );
+		void OnGripPaint( wxPaintEvent& event );
+		void OnChromeCaptureLost( wxMouseCaptureLostEvent& event );
+
+		wxPanel*		m_androidHeader = nullptr;
+		wxStaticText*	m_androidTitle = nullptr;
+		wxButton*		m_androidClose = nullptr;
+		wxPanel*		m_androidGrip = nullptr;
+		wxWindow*		m_dragSource = nullptr;
+		wxPoint			m_dragStartMouse;
+		wxPoint			m_dragStartPos;
+		wxSize			m_dragStartSize;
+#endif
 };
 
 #endif // __PolarDialog__
