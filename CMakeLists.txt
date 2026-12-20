@@ -110,7 +110,9 @@ set(XML_DESCRIPTION ${LONG_DESCRIPTION})
 
 option(PLUGIN_USE_SVG "Use SVG graphics" ON)
 
-set(CMAKE_CXX_STANDARD 11)
+# C++17: the Android Plugins-list icon relies on guaranteed copy elision
+# (see HostBuiltPanelBitmap in src/polar_pi.cpp).
+set(CMAKE_CXX_STANDARD 17)
 
 set(OpenGL_GL_PREFERENCE "LEGACY")   #not operational
 option(USE_GL "Enable OpenGL support" OFF)

@@ -44,6 +44,16 @@
 #include <wx/display.h>
 #include <algorithm>
 
+#ifdef __OCPN__ANDROID__
+#include <QCoreApplication>
+#include <QEvent>
+#include <QPointer>
+#include <QWidget>
+#include <dlfcn.h>
+#include <wx/weakref.h>
+#include <vector>
+#endif
+
 #include "wx/jsonreader.h"
 #include "wx/jsonwriter.h"
 #include "icons.h"
@@ -66,40 +76,64 @@ extern "C" DECL_EXP void destroy_pi(opencpn_plugin* p)
 }
 
 
+#ifdef __OCPN__ANDROID__
+// OpenCPN 5.14 copies the Plugins-list icon with pbm0->GetSubBitmap(), then
+// unloads a disabled plugin (a newly imported plugin starts disabled) and
+// keeps the copy. GetSubBitmap() is virtual, so it runs in whichever wx built
+// the wxBitmap object. On Android this plugin links its own static wx: a
+// wxBitmap built here gives a copy whose data has a vtable inside this
+// library, and the next Plugins list crashes in wxGDIObject::IsOk() once the
+// library is unloaded. So OpenCPN must build the wxBitmap object itself:
+// m_panelBitmap is initialised directly from GetBitmapFromSVGFile(), which
+// C++17 guarantees constructs it in place inside OpenCPN. Never assign to or
+// copy into m_panelBitmap on Android: that would run this library's wx again.
+// (Same fix as celestial_navigation_pi 2.9.16.)
+static_assert(__cplusplus >= 201703L,
+              "Android panel icon relies on C++17 guaranteed copy elision");
+
+static wxBitmap HostBuiltPanelBitmap()
+{
+    wxFileName svg;
+    svg.SetPath(GetPluginDataDir("polar_pi"));
+    svg.AppendDir("data");
+    svg.SetFullName("polar_panel.svg");
+    // 32 x 32 exactly as celestial_navigation_pi 2.9.16, verified on device.
+    return GetBitmapFromSVGFile(svg.GetFullPath(), 32, 32);
+}
+#endif
+
 polar_pi::polar_pi(void *ppimgr)
       :opencpn_plugin_118(ppimgr)
+#ifdef __OCPN__ANDROID__
+      , m_panelBitmap(HostBuiltPanelBitmap())
+#endif
 {
+      // The PNG handler must be registered before the icons are decoded
+      // (on Android this plugin's private wx starts with none).
+      wxInitAllImageHandlers();
+
       // Create the PlugIn icons
       initialize_images();
-	  
- // From shipdriver to read panel icon file
-    wxFileName fn;
 
-    auto path = GetPluginDataDir("polar_pi");
-    fn.SetPath(path);
-    fn.AppendDir("data");
-    fn.SetFullName("polar_panel.png");
+#ifdef __OCPN__ANDROID__
+      // Built by OpenCPN in the initializer list: never assign to it here.
+      if (!m_panelBitmap.IsOk())
+            wxLogWarning("Polar_pi panel icon has NOT been loaded");
+#else
+      // From shipdriver to read panel icon file
+      wxFileName fn;
+      fn.SetPath(GetPluginDataDir("polar_pi"));
+      fn.AppendDir("data");
+      fn.SetFullName("polar_panel.png");
+      wxString path = fn.GetFullPath();
+      wxLogDebug(wxString("Using icon path: ") + path);
 
-    path = fn.GetFullPath();
-
-    wxInitAllImageHandlers();
-
-    wxLogDebug(wxString("Using icon path: ") + path);
-    if (!wxImage::CanRead(path)) {
-       wxLogDebug("Initiating image handlers.");
-       wxInitAllImageHandlers();
-    }
-	
-   wxImage panelIcon(path);
-   if (panelIcon.IsOk()) {
-      m_panelBitmap = wxBitmap(panelIcon);
-   }
-    else {
-       wxLogWarning("Polar_pi panel icon has NOT been loaded");
-   }
-	   
- // End of from Shipdriver	  
-	  
+      wxImage panelIcon(path);
+      if (panelIcon.IsOk())
+            m_panelBitmap = wxBitmap(panelIcon);
+      else
+            wxLogWarning("Polar_pi panel icon has NOT been loaded");
+#endif
 }
 
 
@@ -156,7 +190,7 @@ int polar_pi::Init(void)
         // This PlugIn needs a toolbar icon, so request SVG insertion
   		 //extern "C"  DECL_EXP
        m_leftclick_tool_id = InsertPlugInToolSVG( _T( "Polar" ),
-            _svg_polar, _svg_polar_toggled, _svg_polar_toggled,
+            _svg_polar, _svg_polar_rollover, _svg_polar_toggled,
              wxITEM_CHECK, _("Polar"), _T( "" ), NULL, POLAR_TOOL_POSITION, 0, this);
 #else
         m_leftclick_tool_id  = InsertPlugInTool( _T(""),
@@ -182,12 +216,72 @@ int polar_pi::Init(void)
 
 bool polar_pi::DeInit(void)
 {
-//      printf("polar_pi DeInit()\n");
-      if(m_pPolarDialog) {
-        m_pPolarDialog->Close();
-        delete m_pPolarDialog;
-        m_pPolarDialog = NULL;
+#ifdef __OCPN__ANDROID__
+      // Disabling the plugin unloads (dlclose) this library right after
+      // DeInit. Anything of ours still queued by wx or Qt would then call
+      // into unmapped code. wxWindow::Destroy() hands deletion to the host's
+      // wxApp, whose idle queue may not run first, so collect this private
+      // wx's own top-level windows (the Polar window, the filter dialog) and
+      // take these exact objects off both pending-delete lists.
+      // (Same unload cleanup as celestial_navigation_pi.)
+      void* host = dlopen("libgorp.so", RTLD_NOW | RTLD_NOLOAD);
+      wxList* hostPending = host ? reinterpret_cast<wxList*>(dlsym(host, "wxPendingDelete")) : nullptr;
+      if (host) dlclose(host);
+      std::vector<wxWeakRef<wxWindow>> ownedWindows;
+      std::vector<QPointer<QWidget>> ownedNativeWindows;
+      for (auto node = wxTopLevelWindows.GetFirst(); node; node = node->GetNext()) {
+            ownedWindows.emplace_back(node->GetData());
+            ownedNativeWindows.emplace_back(node->GetData()->GetHandle());
       }
+      auto removePending = [hostPending](wxWindow* window) {
+            wxPendingDelete.DeleteObject(window);
+            if (hostPending && hostPending != &wxPendingDelete)
+                  hostPending->DeleteObject(window);
+      };
+      for (auto& window : ownedWindows)
+            if (window) removePending(window.get());
+#endif
+
+      RemovePlugInTool(m_leftclick_tool_id);
+
+      if(m_pPolarDialog) {
+            // Not through Close(): the close handler talks to the toolbar,
+            // which is going away. Save, then destroy synchronously.
+            StorePolarDialogGeometry();
+            SaveConfig();
+            PolarDialog* dialog = m_pPolarDialog;
+            m_pPolarDialog = NULL;
+            dialog->Hide();
+            delete dialog;
+      }
+      m_bShowPolar = false;
+
+#ifdef __OCPN__ANDROID__
+      for (auto& window : ownedWindows) {
+            if (!window) continue;
+            removePending(window.get());
+            delete window.get();
+      }
+      // The pinned wxQt defers native widget destruction even after the wx
+      // wrapper is gone, and a queued Qt event could then call a vtable of
+      // this library after dlclose. Release the native roots now, with their
+      // wx handler pointers cleared and their signals blocked.
+      for (auto& native : ownedNativeWindows) {
+            if (!native) continue;
+            const auto widgets = native->findChildren<QWidget*>();
+            for (auto* widget : widgets) {
+                  wxWindow::QtStoreWindowPointer(widget, nullptr);
+                  widget->blockSignals(true);
+            }
+            wxWindow::QtStoreWindowPointer(native.data(), nullptr);
+            native->blockSignals(true);
+            delete native.data();
+      }
+      // wxWindow's Qt destructor also posts deleteLater for its parentless
+      // wxQtShortcutHandler. Finish only those already-posted deletions while
+      // our code is still mapped; do not pump input, timers or paint.
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+#endif
 
       return true;
 }
@@ -258,25 +352,9 @@ wxString polar_pi::GetLongDescription()
 
 wxBitmap* polar_pi::GetPlugInBitmap()
 {
-    // Render the panel icon for the display's DPI, from the SVG when possible.
-    if (!m_panelBitmapScaled) {
-        m_panelBitmapScaled = true;
-        const int px = polar_ui::DIP(GetOCPNCanvasWindow(), 32);
-        wxFileName fn;
-        fn.SetPath(GetPluginDataDir("polar_pi"));
-        fn.AppendDir("data");
-        fn.SetFullName("polar_panel.svg");
-        wxBitmap svg;
-        if (fn.FileExists())
-            svg = GetBitmapFromSVGFile(fn.GetFullPath(), px, px);
-        if (svg.IsOk())
-            m_panelBitmap = svg;
-        else if (m_panelBitmap.IsOk() && m_panelBitmap.GetWidth() != px) {
-            wxImage img = m_panelBitmap.ConvertToImage();
-            img.Rescale(px, px * img.GetHeight() / img.GetWidth(), wxIMAGE_QUALITY_HIGH);
-            m_panelBitmap = wxBitmap(img);
-        }
-    }
+    // Returned as built in the constructor and never changed afterwards,
+    // as in celestial_navigation_pi. On Android OpenCPN built it (see
+    // HostBuiltPanelBitmap); OpenCPN keeps a copy after unloading us.
     return &m_panelBitmap;
 }
 

@@ -14,7 +14,11 @@ WX_DEFINE_ARRAY_INT(int, ArrayOfGridColWidth);
 class Options
 {
 public:
-	Options(void){};
+	Options(void) : rowGap(0), colGap(0)
+	{
+		for(int i = 0; i < 14; i++)
+			bSailIsChecked[i] = false;
+	};
 	~Options(void){};
 
 	wxString meter;

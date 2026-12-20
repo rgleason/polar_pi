@@ -102,7 +102,6 @@ private:
       void CreatePolarDialog();
       void ApplyPolarDialogGeometry();
 
-      bool             m_panelBitmapScaled = false;
 
       wxFileConfig		*m_pconfig;
       wxWindow			*m_parent_window;

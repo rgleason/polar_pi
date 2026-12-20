@@ -505,7 +505,7 @@ void Polar::Render()
 
         for ( unsigned i = 0; i < 14; i++ )
         {
-            if ( filterDlg->checkboxSails[i]->IsChecked() )
+            if ( filterDlg->checkboxSails[i] && filterDlg->checkboxSails[i]->IsChecked() )
             {
                 dc->DrawText( opt->sailsName.Item( i ), x, ys );
                 ys += step;
@@ -1439,6 +1439,10 @@ FilterDlg::FilterDlg( PolarDialog* parent, Polar* polar, wxWindowID id, const wx
     this->polar = polar;
     opt = polar->opt;
 
+    // Only created by init() when the logbook plugin supplied sail names.
+    for ( int i = 0; i < 14; i++ )
+        checkboxSails[i] = NULL;
+
     this->SetSizeHints( wxDefaultSize, wxDefaultSize );
     this->SetSizeHints( wxDefaultSize, wxDefaultSize );
 
@@ -1686,7 +1690,7 @@ void FilterDlg::OnOKButtonClick( wxCommandEvent& event )
     polar->filterSails = false;
 
     for ( int i =  0; i < 14; i++ )
-        if ( checkboxSails[i]->IsChecked() )
+        if ( checkboxSails[i] && checkboxSails[i]->IsChecked() )
         {
             polar->sails.Add( opt->sailsName.Item( i ) );
             polar->filterSails = true;
