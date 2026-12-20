@@ -146,12 +146,11 @@ void PolarDialog::BuildAndroidChrome()
 	m_androidHeader = new wxPanel( this, wxID_ANY );
 	wxBoxSizer* row = new wxBoxSizer( wxHORIZONTAL );
 	m_androidTitle = new wxStaticText( m_androidHeader, wxID_ANY, GetTitle() );
-	row->Add( m_androidTitle, 1, wxALIGN_CENTER_VERTICAL|wxLEFT|wxRIGHT, polar_ui::DIP( this, 12 ) );
+	row->Add( m_androidTitle, 1, wxALIGN_CENTER_VERTICAL|wxALL, polar_ui::DIP( this, 6 ) );
 	m_androidClose = new wxButton( m_androidHeader, wxID_ANY, _T("X"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT );
-	m_androidClose->SetMinSize( wxSize( touch, touch ) );
 	m_androidClose->SetToolTip( _("Close") );
 	m_androidClose->Bind( wxEVT_BUTTON, [this]( wxCommandEvent& ) { Close(); } );
-	row->Add( m_androidClose, 0, wxALIGN_CENTER_VERTICAL|wxALL, polar_ui::DIP( this, 4 ) );
+	row->Add( m_androidClose, 0, wxALIGN_CENTER_VERTICAL|wxLEFT|wxRIGHT, polar_ui::DIP( this, 8 ) );
 	m_androidHeader->SetSizer( row );
 	content->Insert( 0, m_androidHeader, 0, wxEXPAND );
 
@@ -184,15 +183,25 @@ void PolarDialog::StyleAndroidChrome()
 	const wxColour bar = polar_ui::HostColour( "DILG1", wxColour( 212, 208, 200 ) );
 	const wxColour field = polar_ui::HostColour( "DILG2", wxColour( 255, 255, 255 ) );
 	const wxColour ink = polar_ui::HostColour( "DILG3", wxColour( 0, 0, 0 ) );
-	// Pixel height of the (already DPI-scaled) dialog font.
-	const int fontPx = std::max( 8, m_androidTitle->GetCharHeight() );
+	// The close "X" is a plain glyph the size of the title text: same font
+	// size as the title (stated explicitly, so the host's app-wide style
+	// sheet cannot enlarge it), no border, no bold, no minimum touch size.
+	const QFont titleFont = m_androidTitle->GetHandle()->font();
+	const QString fontSize = titleFont.pixelSize() > 0
+		? QString( "%1px" ).arg( titleFont.pixelSize() )
+		: QString( "%1pt" ).arg( titleFont.pointSizeF() );
 	polar_ui::StyleQt( m_androidHeader, QString(
-		"QWidget { background-color: %1; color: %3; }"
-		" QLabel { font-weight: bold; }"
-		" QPushButton { background-color: %2; color: %3; border: 1px solid %3;"
-		" border-radius: 4px; font-weight: bold; font-size: %4px; }" )
-		.arg( polar_ui::QtColour( bar ), polar_ui::QtColour( field ), polar_ui::QtColour( ink ) )
-		.arg( fontPx * 5 / 4 ) );
+		"QWidget { background-color: %1; color: %2; }"
+		" QLabel { font-weight: bold; font-size: %4; }"
+		" QPushButton { background-color: transparent; color: %2; border: none;"
+		" padding: 0px; margin: 0px; min-width: 0px; min-height: 0px;"
+		" font-weight: normal; font-size: %4; }"
+		" QPushButton:pressed { background-color: %3; }" )
+		.arg( polar_ui::QtColour( bar ), polar_ui::QtColour( ink ), polar_ui::QtColour( field ), fontSize ) );
+	const int h = m_androidTitle->GetCharHeight();
+	m_androidClose->SetMinSize( wxSize( h + polar_ui::DIP( this, 8 ), h ) );
+	m_androidClose->SetSize( m_androidClose->GetMinSize() );
+	m_androidHeader->Layout();
 	polar_ui::StyleQt( m_androidGrip,
 		QString( "QWidget { background-color: %1; }" ).arg( polar_ui::QtColour( bar ) ) );
 	m_androidGrip->Refresh();

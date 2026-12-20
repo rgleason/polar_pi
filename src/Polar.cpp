@@ -430,8 +430,7 @@ void Polar::Render()
         const int x = polar_ui::DIP( win, 40 );
         for ( int i = 0; i < 3; i++, y += step )
         {
-            dc->SetBrush( wxBrush( colours[i] ) );
-            dc->DrawCircle( wxPoint( x, y ), bullet );
+            polar_ui::FillCircle( *dc, wxPoint( x, y ), bullet, colours[i], fgd, line );
             dc->DrawText( text[i], x + bullet + gap, y - ch / 2 );
         }
     }
@@ -445,11 +444,11 @@ void Polar::Render()
         const int x = polar_ui::DIP( win, 5 ) + bullet;
         for ( int i = 0; i < 20; i++, y += step )
         {
-            dc->SetBrush( wxBrush( windColor[i] ) );
-            dc->DrawCircle( wxPoint( x, y ), bullet );
+            polar_ui::FillCircle( *dc, wxPoint( x, y ), bullet, windColor[i], fgd, line );
             dc->DrawText( text[i], x + bullet + gap, y - ch / 2 );
         }
     }
+    dc->SetPen( wxPen( fgd, line ) );
     dc->SetBrush( wxBrush( bgd ) );
 
     int xknt, yknt;
@@ -803,8 +802,7 @@ void Polar::createSpeedBullets()
         {
             if ( ptArr[i].x != 0 && ptArr[i].y != 0 )
             {
-                dc->SetPen( wxPen( wxColour( 0,0,0 ),width ) );
-                dc->DrawCircle( ptArr[i],radius );				// draw the bullet
+                polar_ui::FillCircle( *dc, ptArr[i], radius, brush, wxColour( 0,0,0 ), width );	// draw the bullet
                 ptArr[i].x = ptArr[i].y = 0;
             }
             else
@@ -901,8 +899,7 @@ void Polar::createSpeedBulletsMax()
     {
         if ( ptArr[i].x != 0 && ptArr[i].y != 0 )
         {
-            dc->SetPen( wxPen( wxColour( 0,0,0 ),width ) );
-            dc->DrawCircle( ptArr[i],radius );				// draw the bullet
+            polar_ui::FillCircle( *dc, ptArr[i], radius, brush, wxColour( 0,0,0 ), width );	// draw the bullet
             ptArr[i].x = ptArr[i].y = 0;
         }
         else

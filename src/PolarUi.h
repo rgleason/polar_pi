@@ -19,6 +19,9 @@
 
 #ifdef __OCPN__ANDROID__
 #include <QGuiApplication>
+#include <QPainter>
+#include <QPen>
+#include <QBrush>
 #include <QScreen>
 #include <QString>
 #include <QWidget>
@@ -123,6 +126,32 @@ inline void StyleQt(wxWindow* window, const QString& sheet) {
   window->GetHandle()->setStyleSheet(sheet);
 }
 #endif
+
+// A filled circle with an outline: the legend dots and the speed bullets.
+// On Android the fill colour of a wx brush does not reach the wxQt painter
+// for these circles (outlines draw, fills stay empty), so paint through the
+// Qt painter behind the DC directly. Everything else keeps using wx.
+inline void FillCircle(wxDC& dc, const wxPoint& centre, int radius,
+                       const wxColour& fill, const wxColour& outline,
+                       int penWidth) {
+#ifdef __OCPN__ANDROID__
+  QPainter* painter = static_cast<QPainter*>(dc.GetHandle());
+  if (painter && painter->isActive()) {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setPen(QPen(QColor(outline.Red(), outline.Green(), outline.Blue()),
+                         penWidth));
+    painter->setBrush(QBrush(QColor(fill.Red(), fill.Green(), fill.Blue()),
+                             Qt::SolidPattern));
+    painter->drawEllipse(QPoint(centre.x, centre.y), radius, radius);
+    painter->restore();
+    return;
+  }
+#endif
+  dc.SetPen(wxPen(outline, penWidth));
+  dc.SetBrush(wxBrush(fill, wxBRUSHSTYLE_SOLID));
+  dc.DrawCircle(centre, radius);
+}
 
 }  // namespace polar_ui
 
