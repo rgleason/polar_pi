@@ -70,9 +70,9 @@ set(LONG_DESCRIPTION "Polar Plugin reads VDR data files directly, reads from Ope
 
 set(VERSION_MAJOR "1")
 set(VERSION_MINOR "2")
-set(VERSION_PATCH "41")
+set(VERSION_PATCH "42")
 set(VERSION_TWEAK "0")
-set(VERSION_DATE  "20/12/2026")#DD/MM/YYYY format
+set(VERSION_DATE  "21/12/2026")#DD/MM/YYYY format
 set(OCPN_MIN_VERSION "ov58")
 
 set(OCPN_API_VERSION_MAJOR "1")
@@ -212,6 +212,16 @@ set(SRC ${SRCS} ${HDRS})
 ##==============================================================
 
 target_sources(${PACKAGE_NAME} PUBLIC ${SRC})
+if (QT_ANDROID)
+  # As celestial_navigation_pi (verified on device):
+  # - keep this plugin's private static wxWidgets (and other static libs)
+  #   out of its exported symbol table, so they never mix with OpenCPN's;
+  # - align for 16 KB memory pages. Newer Android devices refuse to load a
+  #   library aligned only for 4 KB pages, so the plugin would not start.
+  target_link_options(${PACKAGE_NAME} PRIVATE "-Wl,--exclude-libs,ALL")
+  target_link_options(${PACKAGE_NAME} PRIVATE
+    "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
+endif (QT_ANDROID)
 
 ##==============================================================
 
